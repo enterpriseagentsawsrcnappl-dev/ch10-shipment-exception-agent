@@ -5,9 +5,63 @@ and loss exceptions and proposes a resolution. A coordinator must approve each p
 executed. Failed events are retried, then moved to a dead-letter queue (DLQ) that can be replayed.
 All data is synthetic.
 
-PRD: [PRD-CH10-SHIPMENT-EXCEPTION-AGENT](../../PRDs/PRD-CH10-SHIPMENT-EXCEPTION-AGENT.md)
-
 This is a teaching exercise for chapter 10. The code runs locally with no AWS credentials. It is not production code.
+
+## Architecture and flow diagrams
+
+Short forms. Full diagrams with notes are in [docs/architecture.md](docs/architecture.md), [docs/request-flow.md](docs/request-flow.md), [docs/agentic-flow.md](docs/agentic-flow.md) and [docs/mcp-agent-invocations.md](docs/mcp-agent-invocations.md).
+
+Components:
+
+```mermaid
+flowchart LR
+    Source["Event source (POST /v1/events)"] --> API["app/main.py FastAPI"]
+    API --> Pipeline["app/agent.py ExceptionPipeline"]
+    Pipeline --> Agent["app/agent.py ExceptionAgent"]
+    Pipeline --> Store["app/store.py Store"]
+    Agent --> Tools["app/tools.py"]
+    Tools --> Store
+```
+
+Request flow:
+
+```mermaid
+sequenceDiagram
+    participant Client as Event source
+    participant API as app/main.py
+    participant Agent as ExceptionAgent
+    participant Store as Store
+    Client->>API: POST /v1/events
+    API->>Agent: archive, queue, handle_event
+    Agent->>Store: history, classification, proposal
+    API-->>Client: 202 QueueOut
+```
+
+Agentic flow:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Classified: attempt classifies event
+    Pending --> DLQ: failures reach max_attempts
+    Classified --> Proposed: exception at or above minimum
+    Classified --> Done: no exception or left for coordinator
+    Proposed --> Approved: coordinator approves
+    Approved --> Executed: execute
+    DLQ --> Pending: replay
+```
+
+MCP and agent tool invocations:
+
+```mermaid
+sequenceDiagram
+    participant Agent as ExceptionAgent
+    participant MCP as app/mcp_server.py (FastMCP)
+    participant Tools as app/tools.py
+    Agent->>Tools: get_shipment_history, propose_resolution
+    MCP->>Tools: shipment.history, proposal.list
+    MCP->>Tools: dlq.replay through ExceptionPipeline
+```
 
 ## Architecture
 
@@ -107,7 +161,7 @@ python -m pytest -q tests/unit --cov=app --cov-report=term
 Measured: **39 passed**, line coverage **91%** of `app/`. The uncovered lines are the Bedrock adapter and the
 PostgresStore (exercised by the Compose check above).
 
-Tests named after the PRD acceptance criteria:
+Tests named after the acceptance criteria:
 
 - `test_no_event_is_lost_with_injected_failures`: 200 events, transient and permanent failures injected; all 200 archived, every event `done` or in the DLQ.
 - `test_a_dlq_message_can_be_replayed_successfully`
@@ -132,6 +186,6 @@ rules together. It is not a measured accuracy on real carrier events.
 - **Amazon Bedrock** classifier (`BedrockModel`, `SHIPMENT_MODEL_PROVIDER=bedrock`): not called by any test.
 - **1-hour zero-loss test** with real failures: the test in the suite injects failures for 200 events in-process. No 1-hour soak was run.
 - **Classifier accuracy on real events**: see the caveat above.
-- **Carrier API write-back**: out of scope in the PRD; `execute` only changes the shipment record.
+- **Carrier API write-back**: out of scope for this project; `execute` only changes the shipment record.
 - Bounded timeouts with real retries and backoff: retries are immediate, in-process.
 - Production readiness is not claimed from local tests.

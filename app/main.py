@@ -26,8 +26,7 @@ app = FastAPI(
     title="Shipment Exception Agent on Event Streams (ch10)",
     version="0.1.0",
     description="Archives and queues shipment events, classifies delay, damage and loss exceptions with an agent, "
-                "proposes resolutions for coordinator approval, dead-letters failures and replays them. "
-                "PRD: PRD-CH10-SHIPMENT-EXCEPTION-AGENT.",
+                "proposes resolutions for coordinator approval, dead-letters failures and replays them.",
 )
 
 
